@@ -1,6 +1,6 @@
 services:
   comfyui:
-    image: ghcr.io/b11015006/truenas-comfyui:v0.1.0
+    image: ghcr.io/b11015006/truenas-comfyui:latest
     init: true
     restart: unless-stopped
     ports:

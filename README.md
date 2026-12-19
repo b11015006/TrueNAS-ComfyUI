@@ -26,18 +26,11 @@ Use the real weights on the NAS for an inference test.
 ## Publish a release
 
 The [image workflow](.github/workflows/image.yml) builds and tests on pull requests,
-main pushes, and manual runs. Pushing a tag like `v0.1.0` also publishes the tested
-image to `ghcr.io/b11015006/truenas-comfyui` under that tag and the full Git SHA.
+main pushes, and manual runs. Pushing a `vX.Y.Z` tag also publishes the tested
+image to `ghcr.io/b11015006/truenas-comfyui` under that tag, the full Git SHA
+and `latest`. Compose deploys `latest`.
 The workflow uses GitHub's built-in token with package write access. No NAS
 or Hugging Face credentials are needed in GitHub.
-
-The deployment currently references v0.1.0. It already supports the standard
-`/data/models` tree. Its old extra search path for `/klein` is unused after
-cutover. Publish a new version to deploy the direct Python entrypoint.
-
-For private packages,
-sign in to `ghcr.io` in TrueNAS Apps → Configuration using a GitHub username
-and a classic PAT with `read:packages` and access to the package.
 
 ## Deploy on TrueNAS
 
@@ -141,6 +134,9 @@ Change the seed at node 8 for a new render.
 - The NAS has 32 GB of system RAM. Compose caps container RAM at 20 GiB, with
   no additional swap. Check host headroom before increasing resolution or batch size.
 - Custom nodes are disabled. Add reviewed dependencies at build time if needed.
-- To update, publish a new version and change the image tag in TrueNAS.
-  Keep the previous tag and data backup for rollback. A Git push never directly
-  changes the running NAS app.
+- To update, push a new version tag. TrueNAS then marks the app as having an
+  image update. Apply it from the Apps page, which pulls `latest` and
+  redeploys. A Git push never directly changes the running NAS app.
+- `latest` moves on every tagged release, including a re-run of an old tag's
+  workflow. Re-run the newest tag's workflow to move it forward again. To roll
+  back, set the image to a previous version tag and keep a data backup.
