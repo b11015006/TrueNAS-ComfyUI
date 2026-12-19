@@ -40,8 +40,9 @@ and a classic PAT with `read:packages` and access to the package.
 ## Deploy on TrueNAS
 
 1. Prepare a dedicated `/mnt/pool1/comfyui` directory or dataset. Grant the
-   container user (UID/GID 568) write access. The app creates `input`, `output`,
-   `user` (workflows, settings and database) and `models` under this directory.
+   container user (UID/GID 568) write access, including to any existing subdirectories.
+   ComfyUI creates `input` and `user` (workflows, settings and database) on startup
+   and `output` on the first save. Create `models` if adding local weights.
    Back these up before upgrading or retiring pool1.
 2. Keep the entire existing Klein repository directory mounted at `/klein`
    read-only. Its snapshot symlinks resolve into the sibling `blobs` directory.
@@ -79,7 +80,8 @@ Change the seed at node 8 for a new render.
 
 - The tested 570.172.08 driver failed to launch Comfy Kitchen INT8 attention.
   The Dockerfile disables that kernel and checks the upstream line before editing.
-  The launcher selects PyTorch attention and FP32 VAE decoding. Recheck this
+  The Dockerfile starts `python main.py` directly with PyTorch attention and
+  FP32 VAE decoding. Docker arguments like `--cpu` append to these defaults. Recheck this
   workaround when changing ComfyUI, the base image or the driver.
 - The NAS has 32 GB of system RAM. Compose caps container RAM at 20 GiB, with
   no additional swap. Check host headroom before increasing resolution or batch size.

@@ -27,7 +27,9 @@ ln -s ../../../blobs/test "$snapshot/text_encoders/qwen3vl_4b_int8_convrot.safet
 ln -s ../../../blobs/test "$snapshot/vae/flux2-vae.safetensors"
 
 container=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges \
+  --tmpfs /data:uid=568,gid=568,mode=0700 \
   --mount "type=bind,src=$cache,dst=/klein,readonly" "${device[@]}" "$image" "${args[@]}")
+[[ $(docker inspect --format '{{.Path}} {{index .Args 0}}' "$container") == "python main.py" ]]
 for _ in {1..90}; do
   state=$(docker inspect --format '{{.State.Status}}:{{.State.Health.Status}}' "$container")
   [[ "$state" = running:healthy ]] && break
@@ -44,7 +46,7 @@ def get(route):
     with urllib.request.urlopen("http://127.0.0.1:8188/" + route, timeout=20) as r:
         return r.read()
 assert os.getuid() == 568
-assert all(os.access("/data/"+p, os.W_OK) for p in ("input","output","user","models"))
+assert all(os.access(p, os.W_OK) for p in ("/data", "/data/input", "/data/user"))
 assert b"<html" in get("")
 nodes = json.loads(get("object_info"))
 for node in json.load(sys.stdin).values():

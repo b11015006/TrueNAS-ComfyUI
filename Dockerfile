@@ -20,10 +20,14 @@ RUN grep -Fxq 'COMFY_KITCHEN_INT8_ATTENTION_IS_AVAILABLE = comfy_kitchen.int8_at
     install -d -o 568 -g 568 /data /home/comfy
 
 COPY extra_model_paths.yaml ./
-COPY start.sh /usr/local/bin/start-comfy
 ENV HOME=/home/comfy HF_HUB_OFFLINE=1 OMP_NUM_THREADS=2 PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER 568:568
 EXPOSE 8188
 HEALTHCHECK --interval=20s --timeout=5s --start-period=120s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8188/system_stats', timeout=3).close()"
-ENTRYPOINT ["/bin/sh", "/usr/local/bin/start-comfy"]
+ENTRYPOINT ["python", "main.py", \
+    "--listen", "0.0.0.0", "--port", "8188", \
+    "--base-directory", "/data", "--temp-directory", "/tmp/comfy", \
+    "--offline", "--disable-all-custom-nodes", \
+    "--use-pytorch-cross-attention", "--disable-dynamic-vram", "--disable-smart-memory", \
+    "--fp32-vae", "--preview-method", "none"]
