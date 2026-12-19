@@ -1,0 +1,5 @@
+klein:
+  base_path: /klein/snapshots/09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51
+  diffusion_models: diffusion_models
+  text_encoders: text_encoders
+  vae: vae

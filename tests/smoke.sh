@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+set -euo pipefail
+image=${1:-truenas-comfyui:local}
+device=()
+args=(--cpu)
+if [[ ${2:-} == --gpu ]]; then
+  device=(--gpus all)
+  args=()
+fi
+cache=$(mktemp -d)
+container=
+cleanup() {
+  if [[ -n "$container" ]]; then
+    docker logs --tail 40 "$container" || true
+    docker rm -fv "$container" >/dev/null
+  fi
+  rm -rf -- "$cache"
+}
+trap cleanup EXIT
+chmod 755 "$cache"
+snapshot="$cache/snapshots/09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51"
+mkdir -p "$cache/blobs" "$snapshot"/{diffusion_models,text_encoders,vae}
+# Exercise HF's relative snapshot symlinks without downloading weights.
+touch "$cache/blobs/test"
+ln -s ../../../blobs/test "$snapshot/diffusion_models/flux3-image-klein-int8-convrot.safetensors"
+ln -s ../../../blobs/test "$snapshot/text_encoders/qwen3vl_4b_int8_convrot.safetensors"
+ln -s ../../../blobs/test "$snapshot/vae/flux2-vae.safetensors"
+
+container=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,src=$cache,dst=/klein,readonly" "${device[@]}" "$image" "${args[@]}")
+for _ in {1..90}; do
+  state=$(docker inspect --format '{{.State.Status}}:{{.State.Health.Status}}' "$container")
+  [[ "$state" = running:healthy ]] && break
+  [[ "$state" = running:starting ]] || exit 1
+  sleep 2
+done
+[[ "$state" = running:healthy ]]
+docker exec -i "$container" python -c '
+import json, os, sys, time, urllib.request
+from PIL import Image
+import torch
+assert "sm_75" in torch._C._cuda_getArchFlags().split()
+def get(route):
+    with urllib.request.urlopen("http://127.0.0.1:8188/" + route, timeout=20) as r:
+        return r.read()
+assert os.getuid() == 568
+assert all(os.access("/data/"+p, os.W_OK) for p in ("input","output","user","models"))
+assert b"<html" in get("")
+nodes = json.loads(get("object_info"))
+for node in json.load(sys.stdin).values():
+    name = node["class_type"]
+    assert name in nodes, name
+    for key, spec in nodes[name]["input"]["required"].items():
+        assert key in node["inputs"], (name, key)
+        if key in ("unet_name", "clip_name", "vae_name", "type"):
+            choices = spec[0] if isinstance(spec[0], list) else spec[1]["options"]
+            assert node["inputs"][key] in choices, (name, key, choices)
+print("ComfyUI frontend, data paths, workflow nodes and Klein model discovery passed")
+if not torch.cuda.is_available():
+    graph = {
+        "1": {"class_type": "EmptyImage", "inputs": {"width": 64, "height": 64, "batch_size": 1, "color": 0x123456}},
+        "2": {"class_type": "SaveImage", "inputs": {"images": ["1", 0], "filename_prefix": "Smoke"}}
+    }
+    body = json.dumps({"prompt": graph}).encode()
+    req = urllib.request.Request("http://127.0.0.1:8188/prompt", data=body, headers={"Content-Type":"application/json"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        pid = json.load(r)["prompt_id"]
+    for _ in range(60):
+        result = json.loads(get("history/"+pid)).get(pid)
+        if result:
+            break
+        time.sleep(0.5)
+    assert result and result["status"]["status_str"] == "success", result
+    filename = result["outputs"]["2"]["images"][0]["filename"]
+    with Image.open("/data/output/"+filename) as image:
+        assert image.size == (64,64)
+        image.verify()
+    print("CPU queue and PNG write passed")
+' < workflows/klein-api.json
+if [[ ${2:-} == --gpu ]]; then
+  docker exec "$container" python -c '
+import torch
+print(torch.cuda.get_device_name())
+a = torch.ones((64,64), device="cuda")
+assert (a @ a).eq(64).all().item()
+print("CUDA matrix multiply passed")
+'
+fi

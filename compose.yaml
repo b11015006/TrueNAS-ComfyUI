@@ -1,0 +1,31 @@
+services:
+  comfyui:
+    image: ghcr.io/b11015006/truenas-comfyui:v0.1.0
+    init: true
+    restart: unless-stopped
+    ports:
+      - "192.168.1.64:8188:8188"
+    mem_limit: 20g
+    memswap_limit: 20g
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - type: bind
+        source: /mnt/pool1/comfyui
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /mnt/pool1/hf-home/hub/models--black-forest-labs--flux-3-image-klein-comfy
+        target: /klein
+        read_only: true
+        bind:
+          create_host_path: false
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

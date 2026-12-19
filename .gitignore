@@ -1,0 +1,12 @@
+.env*
+__pycache__/
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+token
+data/
+models/
+output/
+input/
+user/
