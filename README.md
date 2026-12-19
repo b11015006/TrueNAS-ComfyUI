@@ -126,11 +126,14 @@ Change the seed at node 8 for a new render.
 
 ## Compatibility and updates
 
-- The tested 570.172.08 driver failed to launch Comfy Kitchen INT8 attention.
-  The Dockerfile disables that kernel and checks the upstream line before editing.
-  The Dockerfile starts `python main.py` directly with PyTorch attention and
-  FP32 VAE decoding. Docker arguments like `--cpu` append to these defaults. Recheck this
-  workaround when changing ComfyUI, the base image or the driver.
+- comfy-kitchen's PyPI wheels are built with CUDA 13 and need driver 580+.
+  TrueNAS 25.10 ships driver 570.172.08 (CUDA 12.8), where those kernels fail to
+  launch. The Dockerfile builds comfy-kitchen from source with CUDA 12.8 for
+  `sm_75` only and replaces the PyPI wheel. The build fails if ComfyUI requires
+  a different comfy-kitchen version, so update the pinned tag and commit together.
+- The Dockerfile starts `python main.py` directly with PyTorch attention and
+  FP32 VAE decoding. Docker arguments like `--cpu` append to these defaults.
+  Recheck these settings when changing ComfyUI, the base image or the driver.
 - The NAS has 32 GB of system RAM. Compose caps container RAM at 20 GiB, with
   no additional swap. Check host headroom before increasing resolution or batch size.
 - Custom nodes are disabled. Add reviewed dependencies at build time if needed.

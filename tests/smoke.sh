@@ -40,6 +40,10 @@ import json, os, sys, time, urllib.request
 from PIL import Image
 import torch
 assert "sm_75" in torch._C._cuda_getArchFlags().split()
+# comfy-kitchen must be the local CUDA 12.8 build, which driver 570 can run.
+from comfy_kitchen.backends import cuda as ck_cuda
+assert ck_cuda._EXT_AVAILABLE, ck_cuda._EXT_ERROR
+assert b"cuda-12.8" in open(ck_cuda._module_path, "rb").read()
 def get(route):
     with urllib.request.urlopen("http://127.0.0.1:8188/" + route, timeout=20) as r:
         return r.read()

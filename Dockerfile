@@ -1,5 +1,29 @@
 # syntax=docker/dockerfile:1
-FROM pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime@sha256:eee11b3b3872a8c838e35ef48f08b2d5def2080902c7f666831310ca1a0ef2be
+ARG BASE=pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime@sha256:eee11b3b3872a8c838e35ef48f08b2d5def2080902c7f666831310ca1a0ef2be
+
+# comfy-kitchen's PyPI wheels are built with CUDA 13 and need driver 580+.
+# TrueNAS 25.10 ships driver 570 (CUDA 12.8), so build it from source with
+# CUDA 12.8, for the RTX 2080 Ti (sm_75) only.
+FROM ${BASE} AS comfy-kitchen
+RUN apt-get update && apt-get install -y --no-install-recommends wget ca-certificates python3-dev && \
+    wget -q https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb && \
+    dpkg -i cuda-keyring_1.1-1_all.deb && rm cuda-keyring_1.1-1_all.deb && apt-get update && \
+    apt-get install -y --no-install-recommends \
+      cuda-nvcc-12-8 cuda-cudart-dev-12-8 libcublas-dev-12-8 libnvjitlink-dev-12-8 && \
+    rm -rf /var/lib/apt/lists/*
+ADD --checksum=ab8e3cb3656344814806ef58622389ffbe0dbedf https://github.com/Comfy-Org/comfy-kitchen.git?ref=v0.2.44&submodules=true /src
+WORKDIR /src
+# The cuBLASLt loader only looks for version 13. Let it find PyTorch's
+# cuBLASLt 12, which matches the CUDA 12.8 headers used here.
+RUN grep -Fq '"libcublasLt.so.13",' comfy_kitchen/backends/cuda/cublaslt_runtime.h && \
+    sed -i 's|^\( *\)"libcublasLt.so.13",|&\n\1"libcublasLt.so.12",|' comfy_kitchen/backends/cuda/cublaslt_runtime.h && \
+    grep -Fq '"libcublasLt.so.12",' comfy_kitchen/backends/cuda/cublaslt_runtime.h
+ENV CUDA_HOME=/usr/local/cuda-12.8 PATH=/usr/local/cuda-12.8/bin:$PATH COMFY_CUDA_ARCHS=75-real
+RUN python -m pip install --no-cache-dir --break-system-packages \
+      'nanobind>=2.0.0' 'cmake>=3.26' ninja 'setuptools>=61' wheel && \
+    python -m pip wheel --no-deps --no-build-isolation -w /wheels .
+
+FROM ${BASE}
 
 LABEL org.opencontainers.image.source="https://github.com/b11015006/TrueNAS-ComfyUI" \
       org.opencontainers.image.title="TrueNAS ComfyUI" \
@@ -8,13 +32,14 @@ LABEL org.opencontainers.image.source="https://github.com/b11015006/TrueNAS-Comf
 WORKDIR /opt/ComfyUI
 # Pinned to the v0.49.0 commit; the build fails if the tag ever points elsewhere.
 ADD --checksum=81ede5430d11d1b4020e8bf0d84fbf990896696e https://github.com/Comfy-Org/ComfyUI.git?ref=v0.49.0 .
-RUN python -m pip install --no-cache-dir --break-system-packages \
-      -r requirements.txt 'torch==2.11.0+cu128' 'click==8.3.1'
-
-# Driver 570.172.08 cannot launch the bundled Sage INT8 attention kernel.
-# Fail the build if upstream changes the detection code.
-RUN grep -Fxq 'COMFY_KITCHEN_INT8_ATTENTION_IS_AVAILABLE = comfy_kitchen.int8_attention_is_available()' comfy/ldm/modules/attention.py && \
-    sed -i 's/^COMFY_KITCHEN_INT8_ATTENTION_IS_AVAILABLE = .*/COMFY_KITCHEN_INT8_ATTENTION_IS_AVAILABLE = False/' comfy/ldm/modules/attention.py && \
+# Replace the PyPI comfy-kitchen with the CUDA 12.8 build. Fail if ComfyUI
+# starts requiring a different version than the one built above.
+RUN --mount=type=bind,from=comfy-kitchen,source=/wheels,target=/wheels \
+    grep -Fxq 'comfy-kitchen==0.2.44' requirements.txt && \
+    python -m pip install --no-cache-dir --break-system-packages \
+      -r requirements.txt 'torch==2.11.0+cu128' 'click==8.3.1' && \
+    python -m pip install --no-cache-dir --break-system-packages --no-deps --force-reinstall \
+      /wheels/comfy_kitchen-0.2.44-*.whl && \
     groupadd --gid 568 comfy && \
     useradd --system --uid 568 --gid 568 --home-dir /home/comfy --shell /usr/sbin/nologin comfy && \
     install -d -o 568 -g 568 /data /home/comfy
