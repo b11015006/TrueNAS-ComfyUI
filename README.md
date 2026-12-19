@@ -12,11 +12,12 @@ Use Docker Engine in the Ubuntu distro. Run from the repository root.
 docker compose config -q
 docker build -t truenas-comfyui:local .
 bash tests/smoke.sh
+python3 tests/test_hf_model.py -v
 # Optional, requires the NVIDIA Container Toolkit
 bash tests/smoke.sh truenas-comfyui:local --gpu
 ```
 
-The smoke test starts an isolated container with a temporary mock Hugging Face cache.
+The smoke test starts an isolated container with a temporary read-only model tree.
 It checks the frontend, workflow node definitions, model listings, and writable paths.
 CPU mode submits a small job and verifies the saved PNG. GPU mode tests CUDA
 math on a compatible device. This PyTorch build includes the NAS RTX 2080 Ti
@@ -31,32 +32,93 @@ image to `ghcr.io/b11015006/truenas-comfyui` under that tag and the full Git SHA
 The workflow uses GitHub's built-in token with package write access. No NAS
 or Hugging Face credentials are needed in GitHub.
 
-For the first release, after committing and pushing the repository, run
-`git tag v0.1.0` and `git push origin v0.1.0`. Confirm the package is available
-before installing the matching [compose.yaml](compose.yaml). For private packages,
+The deployment currently references v0.1.0. It already supports the standard
+`/data/models` tree. Its old extra search path for `/klein` is unused after
+cutover. Publish a new version to deploy the direct Python entrypoint.
+
+For private packages,
 sign in to `ghcr.io` in TrueNAS Apps → Configuration using a GitHub username
 and a classic PAT with `read:packages` and access to the package.
 
 ## Deploy on TrueNAS
 
-1. Prepare a dedicated `/mnt/pool1/comfyui` directory or dataset. Grant the
-   container user (UID/GID 568) write access, including to any existing subdirectories.
-   ComfyUI creates `input` and `user` (workflows, settings and database) on startup
-   and `output` on the first save. Create `models` if adding local weights.
-   Back these up before upgrading or retiring pool1.
-2. Keep the entire existing Klein repository directory mounted at `/klein`
-   read-only. Its snapshot symlinks resolve into the sibling `blobs` directory.
-   [extra_model_paths.yaml](extra_model_paths.yaml) selects the cached revision.
-   The required files are `flux3-image-klein-int8-convrot.safetensors`,
-   `qwen3vl_4b_int8_convrot.safetensors` and `flux2-vae.safetensors`.
-   The parent HF home contains a private token and must stay outside this mount.
+Compose uses `JUPITER` with a default of `/mnt/pool1/Jupiter`. Both apps can
+share one environment file. Render the host paths before pasting into TrueNAS.
+For example, from WSL at the repository root:
+
+```bash
+export JUPITER=/mnt/pool1/Jupiter
+docker compose config --no-normalize
+docker compose -f ../line-viewer/web/deploy/compose.yaml config --no-normalize
+```
+
+Use the `services` section of the relevant output. After a verified migration,
+set `JUPITER=/mnt/pool0/Jupiter`, render both definitions again and update
+the apps. Changing a local environment variable alone has no effect on TrueNAS.
+
+1. Prepare `$JUPITER/apps/comfyui` for UID/GID 568. Stop writes before copying
+   the existing input, output and user directories, including the SQLite database.
+   Keep `models` here as an empty mount point. The nested mount hides any files
+   previously in that directory.
+2. Use one dataset at `$JUPITER/huggingface` as `HF_HOME`. Keep its root private
+   (root, 0700) and its `token` file root-only (0600). The cache in `hub/` and
+   the ComfyUI categories in `models/` are ordinary directories on that dataset.
+   Bind only `$JUPITER/huggingface/models` read-only at `/data/models`. Make
+   these directories and weights readable by UID 568. The Klein workflow uses:
+
+   - `diffusion_models/flux3-image-klein-int8-convrot.safetensors`
+   - `text_encoders/qwen3vl_4b_int8_convrot.safetensors`
+   - `vae/flux2-vae.safetensors`
+
 3. Confirm NVIDIA support is enabled and the 2080 Ti appears under Apps.
    Compose requests one NVIDIA device. Check the host address and port in
    `compose.yaml` before deploying. Both host paths must already exist.
 4. In Apps → Discover Apps → Install via YAML, name the app `comfyui` and
-   paste the Compose file. Open [ComfyUI](http://192.168.1.64:8188) when healthy.
+   paste the rendered services. Open [ComfyUI](http://192.168.1.64:8188) when healthy.
    This endpoint has no authentication. Limit access to trusted LAN clients.
    The offline flag disables online features but does not restrict incoming traffic.
+
+## Download individual models on demand
+
+For a repository using ComfyUI category folders, run the HF CLI from a trusted
+environment with write access to the model dataset. Download only the desired
+files. This preserves the repository layout. Keep credentials outside the mount.
+Use the cache option below for weights already linked to avoid overwriting a
+shared blob. The CLI reads the token from `$HF_HOME/token` by default.
+
+```bash
+export JUPITER=/mnt/pool1/Jupiter
+export HF_HOME="$JUPITER/huggingface"
+uvx hf download black-forest-labs/flux-3-image-klein-comfy \
+  diffusion_models/flux3-image-klein-int8-convrot.safetensors \
+  text_encoders/qwen3vl_4b_int8_convrot.safetensors vae/flux2-vae.safetensors \
+  --revision 09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51 --local-dir "$HF_HOME/models"
+```
+
+### Reuse an existing cache instead
+
+If the weights already exist, preserve the HF cache structure under
+`$JUPITER/huggingface/hub`. The optional [helper](scripts/hf_model.py)
+uses a short-lived container with the locally cached v0.1.0 image.
+Keep the script in a root-controlled location. For each of the three files,
+create a hard link from the cached blob into the category directory:
+
+```bash
+for file in diffusion_models/flux3-image-klein-int8-convrot.safetensors \
+            text_encoders/qwen3vl_4b_int8_convrot.safetensors vae/flux2-vae.safetensors
+do
+  sudo JUPITER="$JUPITER" python3 scripts/hf_model.py \
+    black-forest-labs/flux-3-image-klein-comfy "$file" \
+    --revision 09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51 --offline
+done
+```
+
+The cache and categories must be folders within the **same huggingface dataset**.
+Hard links share file contents and permissions. Avoid recursive ownership
+changes. Offline mode omits the token and disables networking. Online mode
+mounts `$JUPITER/huggingface/token` read-only if present. Use
+`--category` for files outside standard category folders and `--name` for
+collisions. Refresh the model lists after adding files.
 
 ## Check real inference
 
@@ -73,7 +135,7 @@ $job.prompt_id
 Invoke-RestMethod -Uri "$server/history/$($job.prompt_id)"
 ```
 
-Look for a successful result and a PNG in `/mnt/pool1/comfyui/output`.
+Look for a successful result and a PNG in `$JUPITER/apps/comfyui/output`.
 Change the seed at node 8 for a new render.
 
 ## Compatibility and updates

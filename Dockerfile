@@ -19,7 +19,6 @@ RUN grep -Fxq 'COMFY_KITCHEN_INT8_ATTENTION_IS_AVAILABLE = comfy_kitchen.int8_at
     useradd --system --uid 568 --gid 568 --home-dir /home/comfy --shell /usr/sbin/nologin comfy && \
     install -d -o 568 -g 568 /data /home/comfy
 
-COPY extra_model_paths.yaml ./
 ENV HOME=/home/comfy HF_HUB_OFFLINE=1 OMP_NUM_THREADS=2 PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER 568:568
 EXPOSE 8188

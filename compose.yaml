@@ -12,13 +12,13 @@ services:
       - no-new-privileges:true
     volumes:
       - type: bind
-        source: /mnt/pool1/comfyui
+        source: ${JUPITER:-/mnt/pool1/Jupiter}/apps/comfyui
         target: /data
         bind:
           create_host_path: false
       - type: bind
-        source: /mnt/pool1/hf-home/hub/models--black-forest-labs--flux-3-image-klein-comfy
-        target: /klein
+        source: ${JUPITER:-/mnt/pool1/Jupiter}/huggingface/models
+        target: /data/models
         read_only: true
         bind:
           create_host_path: false

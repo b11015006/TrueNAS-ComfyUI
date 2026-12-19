@@ -18,17 +18,15 @@ cleanup() {
 }
 trap cleanup EXIT
 chmod 755 "$cache"
-snapshot="$cache/snapshots/09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51"
-mkdir -p "$cache/blobs" "$snapshot"/{diffusion_models,text_encoders,vae}
-# Exercise HF's relative snapshot symlinks without downloading weights.
-touch "$cache/blobs/test"
-ln -s ../../../blobs/test "$snapshot/diffusion_models/flux3-image-klein-int8-convrot.safetensors"
-ln -s ../../../blobs/test "$snapshot/text_encoders/qwen3vl_4b_int8_convrot.safetensors"
-ln -s ../../../blobs/test "$snapshot/vae/flux2-vae.safetensors"
+mkdir -p "$cache"/{diffusion_models,text_encoders,vae}
+# Mock the read-only Jupiter model tree without downloading weights.
+touch "$cache/diffusion_models/flux3-image-klein-int8-convrot.safetensors"
+touch "$cache/text_encoders/qwen3vl_4b_int8_convrot.safetensors"
+touch "$cache/vae/flux2-vae.safetensors"
 
 container=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges \
   --tmpfs /data:uid=568,gid=568,mode=0700 \
-  --mount "type=bind,src=$cache,dst=/klein,readonly" "${device[@]}" "$image" "${args[@]}")
+  --mount "type=bind,src=$cache,dst=/data/models,readonly" "${device[@]}" "$image" "${args[@]}")
 [[ $(docker inspect --format '{{.Path}} {{index .Args 0}}' "$container") == "python main.py" ]]
 for _ in {1..90}; do
   state=$(docker inspect --format '{{.State.Status}}:{{.State.Health.Status}}' "$container")
@@ -46,6 +44,7 @@ def get(route):
     with urllib.request.urlopen("http://127.0.0.1:8188/" + route, timeout=20) as r:
         return r.read()
 assert os.getuid() == 568
+assert os.statvfs("/data/models").f_flag & os.ST_RDONLY
 assert all(os.access(p, os.W_OK) for p in ("/data", "/data/input", "/data/user"))
 assert b"<html" in get("")
 nodes = json.loads(get("object_info"))
