@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime@sha256:eee11b3b3872a8c838e35ef48f08b2d5def2080902c7f666831310ca1a0ef2be
 
 LABEL org.opencontainers.image.source="https://github.com/b11015006/TrueNAS-ComfyUI" \
@@ -5,10 +6,9 @@ LABEL org.opencontainers.image.source="https://github.com/b11015006/TrueNAS-Comf
       org.opencontainers.image.version="0.49.0"
 
 WORKDIR /opt/ComfyUI
-ADD --checksum=sha256:3829385cb48a0b4c297dbdc2e0421bd62372631a1912521eb08e111e4f58ccad https://codeload.github.com/Comfy-Org/ComfyUI/zip/refs/tags/v0.49.0 /tmp/comfy.zip
-RUN python -m zipfile -e /tmp/comfy.zip /tmp && \
-    cp -a /tmp/ComfyUI-0.49.0/. . && rm -rf /tmp/ComfyUI-0.49.0 /tmp/comfy.zip && \
-    python -m pip install --no-cache-dir --break-system-packages \
+# Pinned to the v0.49.0 commit; the build fails if the tag ever points elsewhere.
+ADD --checksum=81ede5430d11d1b4020e8bf0d84fbf990896696e https://github.com/Comfy-Org/ComfyUI.git?ref=v0.49.0 .
+RUN python -m pip install --no-cache-dir --break-system-packages \
       -r requirements.txt 'torch==2.11.0+cu128' 'click==8.3.1'
 
 # Driver 570.172.08 cannot launch the bundled Sage INT8 attention kernel.
