@@ -12,7 +12,6 @@ Use Docker Engine in the Ubuntu distro. Run from the repository root.
 docker compose config -q
 docker build -t truenas-comfyui:local .
 bash tests/smoke.sh
-python3 tests/test_hf_model.py -v
 # Optional, requires the NVIDIA Container Toolkit
 bash tests/smoke.sh truenas-comfyui:local --gpu
 ```
@@ -42,19 +41,18 @@ and a classic PAT with `read:packages` and access to the package.
 
 ## Deploy on TrueNAS
 
-Compose uses `JUPITER` with a default of `/mnt/pool1/Jupiter`. Both apps can
-share one environment file. Render the host paths before pasting into TrueNAS.
-For example, from WSL at the repository root:
+Compose uses `JUPITER` with a default of `/mnt/pool1/Jupiter`. Render the
+host paths before pasting into TrueNAS. For example, from WSL at the
+repository root:
 
 ```bash
 export JUPITER=/mnt/pool1/Jupiter
 docker compose config --no-normalize
-docker compose -f ../line-viewer/web/deploy/compose.yaml config --no-normalize
 ```
 
-Use the `services` section of the relevant output. After a verified migration,
-set `JUPITER=/mnt/pool0/Jupiter`, render both definitions again and update
-the apps. Changing a local environment variable alone has no effect on TrueNAS.
+Use the `services` section of the output. After a verified migration, set
+`JUPITER=/mnt/pool0/Jupiter`, render again and update the app. Changing a
+local environment variable alone has no effect on TrueNAS.
 
 1. Prepare `$JUPITER/apps/comfyui` for UID/GID 568. Stop writes before copying
    the existing input, output and user directories, including the SQLite database.
@@ -80,45 +78,40 @@ the apps. Changing a local environment variable alone has no effect on TrueNAS.
 
 ## Download individual models on demand
 
-For a repository using ComfyUI category folders, run the HF CLI from a trusted
-environment with write access to the model dataset. Download only the desired
-files. This preserves the repository layout. Keep credentials outside the mount.
-Use the cache option below for weights already linked to avoid overwriting a
-shared blob. The CLI reads the token from `$HF_HOME/token` by default.
+Run the HF CLI in a short-lived `uv` container on the NAS, from
+System → Shell as `truenas_admin`. The TrueNAS host has no `uv`, and the
+ComfyUI image can't run `hf`: its `click==8.3.1` pin, required by the base
+image's `spin`, breaks the CLI in `huggingface_hub` 1.16.1.
+
+The container runs as root without capabilities, which is enough to write the
+root-owned dataset and read the root-only token. It mounts `$JUPITER/huggingface`
+as `HF_HOME`, so `hf` uses the token there. ComfyUI never sees it, since it
+mounts only `models/`. With `--local-dir`, files keep their repository paths,
+so a repository using ComfyUI category folders lands in the right place:
 
 ```bash
-export JUPITER=/mnt/pool1/Jupiter
-export HF_HOME="$JUPITER/huggingface"
-uvx hf download black-forest-labs/flux-3-image-klein-comfy \
-  diffusion_models/flux3-image-klein-int8-convrot.safetensors \
-  text_encoders/qwen3vl_4b_int8_convrot.safetensors vae/flux2-vae.safetensors \
-  --revision 09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51 --local-dir "$HF_HOME/models"
+JUPITER=/mnt/pool1/Jupiter
+sudo docker run \
+  --rm \
+  --user 0:0 \
+  --cap-drop ALL \
+  --security-opt no-new-privileges \
+  -e HF_HOME=/hf \
+  -e HOME=/tmp \
+  -e UV_CACHE_DIR=/tmp/uv \
+  -v "$JUPITER/huggingface:/hf" \
+  ghcr.io/astral-sh/uv:0.9.30-python3.12-bookworm-slim \
+  uvx hf download <owner>/<repo> loras/<file>.safetensors --local-dir /hf/models
 ```
 
-### Reuse an existing cache instead
+For a repository with another layout, set `--local-dir` to the category, e.g.
+`/hf/models/loras`. Repository subfolders are kept below it. New files are
+mode 0644, so UID 568 can read them. `hf` also writes a `.cache/huggingface`
+folder next to them, which ComfyUI ignores. Refresh the model lists in ComfyUI
+afterwards.
 
-If the weights already exist, preserve the HF cache structure under
-`$JUPITER/huggingface/hub`. The optional [helper](scripts/hf_model.py)
-uses a short-lived container with the locally cached v0.1.0 image.
-Keep the script in a root-controlled location. For each of the three files,
-create a hard link from the cached blob into the category directory:
-
-```bash
-for file in diffusion_models/flux3-image-klein-int8-convrot.safetensors \
-            text_encoders/qwen3vl_4b_int8_convrot.safetensors vae/flux2-vae.safetensors
-do
-  sudo JUPITER="$JUPITER" python3 scripts/hf_model.py \
-    black-forest-labs/flux-3-image-klein-comfy "$file" \
-    --revision 09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51 --offline
-done
-```
-
-The cache and categories must be folders within the **same huggingface dataset**.
-Hard links share file contents and permissions. Avoid recursive ownership
-changes. Offline mode omits the token and disables networking. Online mode
-mounts `$JUPITER/huggingface/token` read-only if present. Use
-`--category` for files outside standard category folders and `--name` for
-collisions. Refresh the model lists after adding files.
+The Klein weights are already in place as hard links into `hub/`. Don't
+download them again: that replaces each link with a second copy.
 
 ## Check real inference
 
