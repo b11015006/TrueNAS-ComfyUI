@@ -11,7 +11,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends wget ca-certifi
     apt-get install -y --no-install-recommends \
       cuda-nvcc-12-8 cuda-cudart-dev-12-8 libcublas-dev-12-8 libnvjitlink-dev-12-8 && \
     rm -rf /var/lib/apt/lists/*
-ADD --checksum=ab8e3cb3656344814806ef58622389ffbe0dbedf https://github.com/Comfy-Org/comfy-kitchen.git?ref=v0.2.44&submodules=true /src
+# v0.2.44, pinned by commit (with its submodules).
+ADD https://github.com/Comfy-Org/comfy-kitchen.git#ab8e3cb3656344814806ef58622389ffbe0dbedf /src
 WORKDIR /src
 # The cuBLASLt loader only looks for version 13. Let it find PyTorch's
 # cuBLASLt 12, which matches the CUDA 12.8 headers used here.
@@ -30,8 +31,8 @@ LABEL org.opencontainers.image.source="https://github.com/b11015006/TrueNAS-Comf
       org.opencontainers.image.version="0.49.0"
 
 WORKDIR /opt/ComfyUI
-# Pinned to the v0.49.0 commit; the build fails if the tag ever points elsewhere.
-ADD --checksum=81ede5430d11d1b4020e8bf0d84fbf990896696e https://github.com/Comfy-Org/ComfyUI.git?ref=v0.49.0 .
+# v0.49.0, pinned by commit.
+ADD https://github.com/Comfy-Org/ComfyUI.git#81ede5430d11d1b4020e8bf0d84fbf990896696e .
 # Replace the PyPI comfy-kitchen with the CUDA 12.8 build. Fail if ComfyUI
 # starts requiring a different version than the one built above.
 RUN --mount=type=bind,from=comfy-kitchen,source=/wheels,target=/wheels \
