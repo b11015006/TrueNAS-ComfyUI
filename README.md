@@ -128,17 +128,21 @@ Change the seed at node 8 for a new render.
 
 - comfy-kitchen's PyPI wheels are built with CUDA 13 and need driver 580+.
   TrueNAS 25.10 ships driver 570.172.08 (CUDA 12.8), where those kernels fail to
-  launch. The Dockerfile builds comfy-kitchen from source with CUDA 12.8 for
-  `sm_75` only and replaces the PyPI wheel. The build fails if ComfyUI requires
-  a different comfy-kitchen version, so update the pinned commit and version together.
-- Two small source patches live in [patches/](patches):
-  - `comfy-kitchen-cublaslt-12.patch` lets comfy-kitchen load PyTorch's cuBLASLt 12.
-  - `comfyui-kitchen-cuda-12.8.patch` stops ComfyUI from disabling comfy-kitchen's
-    CUDA backend when PyTorch is older than CUDA 13.
+  launch. The image is built on the PyTorch `-devel` image, where pip compiles
+  comfy-kitchen with CUDA 12.8 for `sm_75` only (`COMFY_CUDA_ARCHS=75-real`).
+  The image therefore keeps nvcc and git, and is about 41 GB.
+- The image uses two forks on their `dev` branches:
+  - [b11015006/ComfyUI](https://github.com/b11015006/ComfyUI): upstream v0.49.0,
+    plus keeping comfy-kitchen's CUDA backend on when PyTorch is older than
+    CUDA 13, and requiring comfy-kitchen from the fork by commit. The Dockerfile
+    pins it with `COMFYUI_COMMIT`.
+  - [b11015006/comfy-kitchen](https://github.com/b11015006/comfy-kitchen):
+    upstream v0.2.44, plus letting the cuBLASLt loader find PyTorch's cuBLASLt 12.
+    The ComfyUI fork's `requirements.txt` pins it.
 
-  The build applies them with `patch --fuzz=0` and fails if they no longer
-  match. When bumping a pinned commit, regenerate them with `diff -u` against
-  the new source.
+  To upgrade, rebase both forks onto the new upstream releases, point the
+  ComfyUI fork's `requirements.txt` at the new comfy-kitchen commit, then
+  update `COMFYUI_COMMIT` here. Any new ComfyUI commit recompiles comfy-kitchen.
 - The Dockerfile starts `python main.py` directly with PyTorch attention and
   FP32 VAE decoding. Docker arguments like `--cpu` append to these defaults.
   Recheck these settings when changing ComfyUI, the base image or the driver.
