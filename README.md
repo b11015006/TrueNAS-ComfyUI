@@ -135,14 +135,14 @@ Change the seed at node 8 for a new render.
   - [b11015006/ComfyUI](https://github.com/b11015006/ComfyUI): upstream v0.49.0,
     plus keeping comfy-kitchen's CUDA backend on when PyTorch is older than
     CUDA 13, and requiring comfy-kitchen from the fork by commit. The Dockerfile
-    pins it with `COMFYUI_COMMIT`.
+    pins it by commit in its `ADD` line.
   - [b11015006/comfy-kitchen](https://github.com/b11015006/comfy-kitchen):
     upstream v0.2.44, plus letting the cuBLASLt loader find PyTorch's cuBLASLt 12.
     The ComfyUI fork's `requirements.txt` pins it.
 
   To upgrade, rebase both forks onto the new upstream releases, point the
   ComfyUI fork's `requirements.txt` at the new comfy-kitchen commit, then
-  update `COMFYUI_COMMIT` here. Any new ComfyUI commit recompiles comfy-kitchen.
+  update the commit in the Dockerfile's `ADD` line. Any new ComfyUI commit recompiles comfy-kitchen.
 - The Dockerfile starts `python main.py` directly with PyTorch attention and
   FP32 VAE decoding. Docker arguments like `--cpu` append to these defaults.
   Recheck these settings when changing ComfyUI, the base image or the driver.

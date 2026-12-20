@@ -1,13 +1,7 @@
 # syntax=docker/dockerfile:1
 # One stage on the PyTorch -devel image: pip builds comfy-kitchen from the Git
 # line in the ComfyUI fork's requirements.txt, so the image keeps nvcc and git.
-ARG BASE=pytorch/pytorch:2.11.0-cuda12.8-cudnn9-devel@sha256:53ab3de62f6101d1e42f9be28623ab7a468a24c070d632f211ed576e30b6abd3
-FROM ${BASE}
-
-# b11015006/ComfyUI (dev branch), pinned by commit: upstream v0.49.0, plus
-# keeping comfy-kitchen's CUDA backend on with CUDA 12.8, plus requiring
-# b11015006/comfy-kitchen by commit (upstream v0.2.44 + cuBLASLt 12 loader fix).
-ARG COMFYUI_COMMIT=7bef79107e811a586f3a30d9a9c6153415d30d1b
+FROM pytorch/pytorch:2.11.0-cuda12.8-cudnn9-devel@sha256:53ab3de62f6101d1e42f9be28623ab7a468a24c070d632f211ed576e30b6abd3
 
 LABEL org.opencontainers.image.source="https://github.com/b11015006/TrueNAS-ComfyUI" \
       org.opencontainers.image.title="TrueNAS ComfyUI" \
@@ -18,21 +12,27 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends git && \
     rm -rf /var/lib/apt/lists/*
 
-WORKDIR /opt/ComfyUI
-ADD https://github.com/b11015006/ComfyUI.git#${COMFYUI_COMMIT} .
+# b11015006/ComfyUI (dev branch), pinned by commit: upstream v0.49.0, plus
+# keeping comfy-kitchen's CUDA backend on with CUDA 12.8, plus requiring
+# b11015006/comfy-kitchen by commit (upstream v0.2.44 + cuBLASLt 12 loader fix).
+ADD https://github.com/b11015006/ComfyUI.git#7bef79107e811a586f3a30d9a9c6153415d30d1b /opt/ComfyUI
 
 # comfy-kitchen's PyPI wheels are built with CUDA 13 and need driver 580+.
 # TrueNAS 25.10 ships driver 570 (CUDA 12.8), so pip compiles it here with
 # CUDA 12.8, for the RTX 2080 Ti (sm_75) only.
 ENV COMFY_CUDA_ARCHS=75-real
 
+WORKDIR /opt/ComfyUI
 RUN python -m pip install --no-cache-dir --break-system-packages \
       -r requirements.txt \
       'torch==2.11.0+cu128' \
       'click==8.3.1'
 
 RUN groupadd --gid 568 comfy && \
-    useradd --system --uid 568 --gid 568 \
+    useradd \
+      --system \
+      --uid 568 \
+      --gid 568 \
       --home-dir /home/comfy \
       --shell /usr/sbin/nologin \
       comfy && \
