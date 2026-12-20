@@ -131,6 +131,9 @@ Change the seed at node 8 for a new render.
   launch. The Dockerfile builds comfy-kitchen from source with CUDA 12.8 for
   `sm_75` only and replaces the PyPI wheel. The build fails if ComfyUI requires
   a different comfy-kitchen version, so update the pinned tag and commit together.
+- ComfyUI disables comfy-kitchen's CUDA backend whenever PyTorch is older than
+  CUDA 13. The Dockerfile lowers that threshold to CUDA 12.8 in
+  `comfy/quant_ops.py`, and fails if the upstream line changes.
 - The Dockerfile starts `python main.py` directly with PyTorch attention and
   FP32 VAE decoding. Docker arguments like `--cpu` append to these defaults.
   Recheck these settings when changing ComfyUI, the base image or the driver.

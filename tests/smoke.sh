@@ -35,6 +35,11 @@ for _ in {1..90}; do
   sleep 2
 done
 [[ "$state" = running:healthy ]]
+# The patched quant_ops.py must leave comfy-kitchen's CUDA backend enabled.
+if docker logs "$container" 2>&1 | grep -qF "cu130 or higher"; then
+  echo "ComfyUI disabled the comfy-kitchen CUDA backend" >&2
+  exit 1
+fi
 docker exec -i "$container" python -c '
 import json, os, sys, time, urllib.request
 from PIL import Image
