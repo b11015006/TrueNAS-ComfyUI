@@ -130,10 +130,15 @@ Change the seed at node 8 for a new render.
   TrueNAS 25.10 ships driver 570.172.08 (CUDA 12.8), where those kernels fail to
   launch. The Dockerfile builds comfy-kitchen from source with CUDA 12.8 for
   `sm_75` only and replaces the PyPI wheel. The build fails if ComfyUI requires
-  a different comfy-kitchen version, so update the pinned tag and commit together.
-- ComfyUI disables comfy-kitchen's CUDA backend whenever PyTorch is older than
-  CUDA 13. The Dockerfile lowers that threshold to CUDA 12.8 in
-  `comfy/quant_ops.py`, and fails if the upstream line changes.
+  a different comfy-kitchen version, so update the pinned commit and version together.
+- Two small source patches live in [patches/](patches):
+  - `comfy-kitchen-cublaslt-12.patch` lets comfy-kitchen load PyTorch's cuBLASLt 12.
+  - `comfyui-kitchen-cuda-12.8.patch` stops ComfyUI from disabling comfy-kitchen's
+    CUDA backend when PyTorch is older than CUDA 13.
+
+  The build applies them with `patch --fuzz=0` and fails if they no longer
+  match. When bumping a pinned commit, regenerate them with `diff -u` against
+  the new source.
 - The Dockerfile starts `python main.py` directly with PyTorch attention and
   FP32 VAE decoding. Docker arguments like `--cpu` append to these defaults.
   Recheck these settings when changing ComfyUI, the base image or the driver.

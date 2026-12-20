@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
 ARG BASE=pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime@sha256:eee11b3b3872a8c838e35ef48f08b2d5def2080902c7f666831310ca1a0ef2be
+ARG DEVEL=pytorch/pytorch:2.11.0-cuda12.8-cudnn9-devel@sha256:53ab3de62f6101d1e42f9be28623ab7a468a24c070d632f211ed576e30b6abd3
 
 
 # ---------------------------------------------------------------------------
@@ -7,26 +8,10 @@ ARG BASE=pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime@sha256:eee11b3b3872a8c83
 #
 # comfy-kitchen's PyPI wheels are built with CUDA 13 and need driver 580+.
 # TrueNAS 25.10 ships driver 570 (CUDA 12.8), so build it from source with
-# CUDA 12.8, for the RTX 2080 Ti (sm_75) only.
+# CUDA 12.8, for the RTX 2080 Ti (sm_75) only. The -devel image matches the
+# runtime image (Ubuntu 24.04, Python 3.12) and includes nvcc and headers.
 # ---------------------------------------------------------------------------
-FROM ${BASE} AS comfy-kitchen
-
-# CUDA 12.8 compiler and headers from NVIDIA's apt repository.
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends \
-      wget \
-      ca-certificates \
-      python3-dev && \
-    wget -q https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb && \
-    dpkg -i cuda-keyring_1.1-1_all.deb && \
-    rm cuda-keyring_1.1-1_all.deb && \
-    apt-get update && \
-    apt-get install -y --no-install-recommends \
-      cuda-nvcc-12-8 \
-      cuda-cudart-dev-12-8 \
-      libcublas-dev-12-8 \
-      libnvjitlink-dev-12-8 && \
-    rm -rf /var/lib/apt/lists/*
+FROM ${DEVEL} AS comfy-kitchen
 
 # v0.2.44, pinned by commit (with its submodules).
 ADD https://github.com/Comfy-Org/comfy-kitchen.git#ab8e3cb3656344814806ef58622389ffbe0dbedf /src
@@ -34,13 +19,10 @@ WORKDIR /src
 
 # The cuBLASLt loader only looks for version 13. Let it find PyTorch's
 # cuBLASLt 12, which matches the CUDA 12.8 headers used here.
-RUN grep -Fq '"libcublasLt.so.13",' comfy_kitchen/backends/cuda/cublaslt_runtime.h && \
-    sed -i 's|^\( *\)"libcublasLt.so.13",|&\n\1"libcublasLt.so.12",|' \
-      comfy_kitchen/backends/cuda/cublaslt_runtime.h && \
-    grep -Fq '"libcublasLt.so.12",' comfy_kitchen/backends/cuda/cublaslt_runtime.h
+# patch fails if the context lines no longer match.
+COPY patches/comfy-kitchen-cublaslt-12.patch /patches/
+RUN patch -p1 --forward --fuzz=0 --batch --no-backup-if-mismatch -i /patches/comfy-kitchen-cublaslt-12.patch
 
-ENV CUDA_HOME=/usr/local/cuda-12.8
-ENV PATH=/usr/local/cuda-12.8/bin:$PATH
 ENV COMFY_CUDA_ARCHS=75-real
 
 RUN python -m pip install --no-cache-dir --break-system-packages \
@@ -53,7 +35,24 @@ RUN python -m pip install --no-cache-dir --break-system-packages \
 
 
 # ---------------------------------------------------------------------------
-# Stage 2: ComfyUI runtime image
+# Stage 2: fetch and patch ComfyUI
+#
+# The runtime image has no patch tool, so patch the source here.
+# ---------------------------------------------------------------------------
+FROM ${DEVEL} AS comfyui-src
+
+# v0.49.0, pinned by commit.
+ADD https://github.com/Comfy-Org/ComfyUI.git#81ede5430d11d1b4020e8bf0d84fbf990896696e /src
+WORKDIR /src
+
+# ComfyUI disables comfy-kitchen's CUDA backend when PyTorch is older than
+# CUDA 13, because the PyPI wheel needs it. The build above runs on CUDA 12.8.
+COPY patches/comfyui-kitchen-cuda-12.8.patch /patches/
+RUN patch -p1 --forward --fuzz=0 --batch --no-backup-if-mismatch -i /patches/comfyui-kitchen-cuda-12.8.patch
+
+
+# ---------------------------------------------------------------------------
+# Stage 3: ComfyUI runtime image
 # ---------------------------------------------------------------------------
 FROM ${BASE}
 
@@ -63,8 +62,8 @@ LABEL org.opencontainers.image.source="https://github.com/b11015006/TrueNAS-Comf
 
 WORKDIR /opt/ComfyUI
 
-# v0.49.0, pinned by commit.
-ADD https://github.com/Comfy-Org/ComfyUI.git#81ede5430d11d1b4020e8bf0d84fbf990896696e .
+# Requirements first, so changing a patch does not rerun the pip install.
+COPY --from=comfyui-src /src/requirements.txt .
 
 # Install ComfyUI's requirements, then replace the PyPI comfy-kitchen with the
 # CUDA 12.8 build. Fail if ComfyUI starts requiring a different version than
@@ -78,12 +77,7 @@ RUN --mount=type=bind,from=comfy-kitchen,source=/wheels,target=/wheels \
     python -m pip install --no-cache-dir --break-system-packages --no-deps --force-reinstall \
       /wheels/comfy_kitchen-0.2.44-*.whl
 
-# ComfyUI disables comfy-kitchen's CUDA backend when PyTorch is older than
-# CUDA 13, because the PyPI wheel needs it. The build above runs on CUDA 12.8.
-RUN grep -Fxq '        if cuda_version < (13,):' comfy/quant_ops.py && \
-    sed -i 's/^        if cuda_version < (13,):$/        if cuda_version < (12, 8):/' \
-      comfy/quant_ops.py && \
-    grep -Fxq '        if cuda_version < (12, 8):' comfy/quant_ops.py
+COPY --from=comfyui-src /src .
 
 RUN groupadd --gid 568 comfy && \
     useradd --system --uid 568 --gid 568 \

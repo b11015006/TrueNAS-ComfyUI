@@ -24,8 +24,10 @@ jobs:
           persist-credentials: false
       - name: Check Compose and build
         run: |
+          df -h /
           docker compose config -q
           docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE:$GITHUB_SHA" .
+          df -h /
       - name: Test startup and model discovery without a GPU
         run: bash tests/smoke.sh "$IMAGE:$GITHUB_SHA"
       - name: Publish tested release to GHCR
