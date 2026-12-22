@@ -25,6 +25,7 @@ touch "$cache/text_encoders/qwen3vl_4b_int8_convrot.safetensors"
 touch "$cache/vae/flux2-vae.safetensors"
 
 container=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges \
+  --sysctl net.ipv4.ip_unprivileged_port_start=80 \
   --tmpfs /data:uid=568,gid=568,mode=0700 \
   --mount "type=bind,src=$cache,dst=/data/models,readonly" "${device[@]}" "$image" "${args[@]}")
 [[ $(docker inspect --format '{{.Path}} {{index .Args 0}}' "$container") == "python main.py" ]]
@@ -53,7 +54,7 @@ ck_so = open(ck_cuda._module_path, "rb").read()
 assert b"libcublasLt.so.12" in ck_so and b"cuda-13" not in ck_so
 assert "cuda_version < (12, 8)" in open("comfy/quant_ops.py").read()
 def get(route):
-    with urllib.request.urlopen("http://127.0.0.1:8188/" + route, timeout=20) as r:
+    with urllib.request.urlopen("http://127.0.0.1:80/" + route, timeout=20) as r:
         return r.read()
 assert os.getuid() == 568
 assert os.statvfs("/data/models").f_flag & os.ST_RDONLY
@@ -75,7 +76,7 @@ if not torch.cuda.is_available():
         "2": {"class_type": "SaveImage", "inputs": {"images": ["1", 0], "filename_prefix": "Smoke"}}
     }
     body = json.dumps({"prompt": graph}).encode()
-    req = urllib.request.Request("http://127.0.0.1:8188/prompt", data=body, headers={"Content-Type":"application/json"})
+    req = urllib.request.Request("http://127.0.0.1:80/prompt", data=body, headers={"Content-Type":"application/json"})
     with urllib.request.urlopen(req, timeout=15) as r:
         pid = json.load(r)["prompt_id"]
     for _ in range(60):

@@ -65,8 +65,9 @@ local environment variable alone has no effect on TrueNAS.
    Compose requests one NVIDIA device. Check the host address and port in
    `compose.yaml` before deploying. Both host paths must already exist.
 4. In Apps → Discover Apps → Install via YAML, name the app `comfyui` and
-   paste the rendered services. Open [ComfyUI](http://192.168.1.64:8188) when healthy.
-   This endpoint has no authentication. Limit access to trusted LAN clients.
+   paste the rendered services. Open ComfyUI through the TrueNAS-Portal app at
+   `https://192.168.1.64:10000/comfy/` when healthy (its login protects it). The app itself
+   listens on port 80 inside the container, published on `127.0.0.1:10003` only.
    The offline flag disables online features but does not restrict incoming traffic.
 
 ## Download individual models on demand
@@ -112,7 +113,8 @@ The included [Klein workflow](workflows/klein-api.json) uses ComfyUI API format.
 From PowerShell in this repository, queue one 768×768, 32-step generation.
 
 ```powershell
-$server = 'http://192.168.1.64:8188'
+# On the NAS (the app is published on 127.0.0.1 only); from elsewhere go through the portal.
+$server = 'http://127.0.0.1:10003'
 $flow = Get-Content -Raw workflows/klein-api.json | ConvertFrom-Json
 $body = @{ prompt = $flow } | ConvertTo-Json -Depth 20
 $job = Invoke-RestMethod -Method Post -Uri "$server/prompt" -ContentType 'application/json' -Body $body

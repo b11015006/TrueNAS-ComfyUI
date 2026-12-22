@@ -4,7 +4,11 @@ services:
     init: true
     restart: unless-stopped
     ports:
-      - "127.0.0.1:10003:8188"   # reached only through the TrueNAS-Portal app
+      - "127.0.0.1:10003:80"   # reached only through the TrueNAS-Portal app, at /comfy/
+    # ComfyUI listens on 80 inside the container as uid 568 with no capabilities: let
+    # unprivileged processes bind ports from 80 up, in this container's network only.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 80
     mem_limit: 20g
     memswap_limit: 20g
     cap_drop: [ALL]

@@ -45,14 +45,14 @@ ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
 
 USER 568:568
-EXPOSE 8188
+EXPOSE 80
 
 HEALTHCHECK --interval=20s --timeout=5s --start-period=120s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8188/system_stats', timeout=3).close()"
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:80/system_stats', timeout=3).close()"
 
 ENTRYPOINT ["python", "main.py", \
     "--listen", "0.0.0.0", \
-    "--port", "8188", \
+    "--port", "80", \
     "--base-directory", "/data", \
     "--temp-directory", "/tmp/comfy", \
     "--offline", \
