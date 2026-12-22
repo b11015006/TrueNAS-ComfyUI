@@ -4,7 +4,7 @@ services:
     init: true
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8188:8188"   # reached only through the TrueNAS-Portal app
+      - "127.0.0.1:10003:8188"   # reached only through the TrueNAS-Portal app
     mem_limit: 20g
     memswap_limit: 20g
     cap_drop: [ALL]
