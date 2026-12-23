@@ -11,6 +11,8 @@ services:
       net.ipv4.ip_unprivileged_port_start: 80
     mem_limit: 20g
     memswap_limit: 20g
+    # If the whole NAS runs out of RAM, the kernel kills this app before the VM or TrueNAS itself.
+    oom_score_adj: 1000
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
