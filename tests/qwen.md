@@ -1,7 +1,9 @@
 # Qwen Image Edit 2511 on the RTX 2080 Ti
 
-Status at introduction: offline client tests passed. NAS inference, the
-loader revision and the memory budget still need live verification.
+The [trial workflow](../.github/workflows/qwen.yml) builds a separate image
+on GitHub Actions from a pinned GHCR base and a pinned [loader](https://github.com/ChrisColeTech/ComfyUI-GGUF-Loader).
+It checks node registration on CPU, then publishes only `qwen-<commit>`.
+Production Compose and the `latest` tag are independent of this test.
 
 The [model card](https://huggingface.co/ChrisColeTech/qwen-image-edit-uncensored-GGUF?not-for-all-audiences=true)
 lists the four split files. The [API workflow](../workflows/qwen-edit-api.json)
@@ -17,32 +19,30 @@ ComfyUI responses and use synthetic images. They do not load any weights.
 ## GPU test
 
 Use Bash from the repository root on a Docker host with NVIDIA support.
-Check free disk space for about 18 GB of weights plus the Docker build.
+Check free disk space for about 18 GB of weights plus the image layers.
 Unload models in both existing GPU apps and check available RAM and VRAM
 before running. CPU offload still counts toward the 20 GiB container limit.
 
-1. Use a local image built from this repository following the README.
-   Set `BASE_IMAGE` if its tag differs from `truenas-comfyui:local`.
+1. Export `QWEN_COMMIT` as the full SHA of a successful trial build.
 2. Stage only the four public weights. The example uses an installed HF CLI
    on a machine with write access to Jupiter. Keep the resulting tree readable
    by UID 568. The pinned revision is the source of the author's example.
 
    ```bash
-   export QWEN_MODELS=/mnt/pool1/Jupiter/huggingface/models/qwen-test/split
+   export QWEN_MODELS=/mnt/pool1/Jupiter/apps/qwen-2511-test
+   mkdir -p "$QWEN_MODELS"
    hf download ChrisColeTech/qwen-image-edit-uncensored-GGUF \
      --revision e457782c5687631f44e457134d7bbbb7daf6f072 \
-     --local-dir "${QWEN_MODELS%/split}" \
+     --local-dir "$QWEN_MODELS/source" \
      split/diffusion_models/qwen-image-edit-2511-uncensored-Q4_K_M.gguf \
      split/text_encoders/Qwen2.5-VL-7B-Instruct-q4_0.gguf \
      split/text_encoders/Qwen2.5-VL-7B-Instruct-mmproj-f16.gguf \
      split/vae/qwen_image_vae.safetensors
+   export QWEN_MODELS="$QWEN_MODELS/source/split"
    ```
 
-3. Review the [loader](https://github.com/ChrisColeTech/ComfyUI-GGUF-Loader)
-   and export its full commit ID as `LOADER_SHA`. Run `bash tests/qwen-nas.sh`.
-   The build needs network access. Only the test image adds the loader.
-   The test container runs offline with a read-only model mount, temporary
-   data, no published ports and no access to the production app's database.
+3. Run `bash tests/qwen-nas.sh`. The script pulls the CI image and runs
+   it offline with a read-only model mount, temporary data, no published ports and no access to the production app's database.
 
 The runner removes the container on exit. It retains the test image, weights
 and a private `output-qwen.*` folder with logs, container state, available

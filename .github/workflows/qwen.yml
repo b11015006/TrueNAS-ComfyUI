@@ -2,7 +2,7 @@ name: Qwen GPU trial
 on:
   push:
     branches: [test/qwen-2511]
-    paths: ['tests/*qwen*', 'workflows/qwen-edit-api.json', '.github/workflows/qwen.yml']
+    paths: ['tests/Dockerfile.qwen*', 'tests/qwen.py', 'tests/qwen-start.sh', 'workflows/qwen-edit-api.json', '.github/workflows/qwen.yml']
 permissions:
   contents: read
   packages: write
