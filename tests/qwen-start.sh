@@ -2,8 +2,14 @@
 set -euo pipefail
 mkdir -p /data/custom_nodes
 ln -sfn /opt/loader /data/custom_nodes/ComfyUI-GGUF-Loader
-args=(--lowvram)
-if [[ ${1:-} == --cpu ]]; then args=(--cpu); fi
+# The automatic policy fits the encoder on the 2080 Ti and offloads the
+# transformer as needed. Keep --lowvram available for the CPU comparison.
+args=()
+case ${1:-} in
+  --cpu|--lowvram) args=("$1") ;;
+  "") ;;
+  *) echo "Expected --cpu, --lowvram or no argument" >&2; exit 2 ;;
+esac
 python main.py --listen 127.0.0.1 --port 80 --base-directory /data \
   --temp-directory /tmp/comfy --offline --disable-all-custom-nodes \
   --whitelist-custom-nodes ComfyUI-GGUF-Loader "${args[@]}" \
@@ -24,7 +30,8 @@ for node in json.load(open("/tmp/qwen.json")).values():
 print("All Qwen nodes registered")'
     else
       python -u /opt/qwen.py
-      cat /sys/fs/cgroup/memory.peak
+      echo "Peak cgroup bytes: $(cat /sys/fs/cgroup/memory.peak)"
+      cat /sys/fs/cgroup/memory.events
     fi
     exit 0
   fi
