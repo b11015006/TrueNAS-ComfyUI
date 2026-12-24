@@ -25,17 +25,22 @@ def fixture(path):
     image.save(path)
 
 
-def check_output(path):
+def check_output(path, size=512):
     with Image.open(path) as result:
-        if result.format != "PNG" or result.size != (512, 512):
-            raise ValueError("Expected one 512 x 512 PNG")
+        if result.format != "PNG" or result.size != (size, size):
+            raise ValueError(f"Expected one {size} x {size} PNG")
         rgb = result.convert("RGB")
         if max(ImageStat.Stat(rgb).stddev) < 1:
             raise ValueError("Output is blank")
-        r, g, b = ImageStat.Stat(rgb.crop((192, 192, 320, 320))).mean
+        r, g, b = ImageStat.Stat(rgb.crop((size*3//8, size*3//8, size*5//8, size*5//8))).mean
         print("Center RGB:", round(r), round(g), round(b))
-        if b <= max(r, g):
-            print("Warning: inference completed but the center is not predominantly blue")
+        if b <= max(r, g) + 20:
+            raise ValueError("Inference completed but the center is not blue")
+        for x in (0, size * 7 // 8):
+            for y in (0, size * 7 // 8):
+                corner = rgb.crop((x, y, x + size // 8, y + size // 8))
+                if min(ImageStat.Stat(corner).mean) < 220:
+                    raise ValueError("Inference completed but background changed")
 
 
 def run(graph, data):
@@ -54,8 +59,8 @@ def run(graph, data):
                 raise RuntimeError(record["status"]["messages"])
             saved, = record["outputs"]["10"]["images"]
             path = data / "output" / saved["subfolder"] / saved["filename"]
-            check_output(path)
             print(f"Completed in {time.monotonic() - start:.1f}s: {path.name}")
+            check_output(path, graph["7"]["inputs"]["width"])
             return
         time.sleep(2)
     raise TimeoutError(job)

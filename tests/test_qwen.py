@@ -22,8 +22,9 @@ class QwenTest(unittest.TestCase):
         (self.data / "output").mkdir()
 
     def test_success(self):
-        image = Image.new("RGB", (512, 512), "white")
-        ImageDraw.Draw(image).ellipse((128, 128, 383, 383), fill="blue")
+        size = self.graph["7"]["inputs"]["width"]
+        image = Image.new("RGB", (size, size), "white")
+        ImageDraw.Draw(image).ellipse((size//4, size//4, 3*size//4, 3*size//4), fill="blue")
         image.save(self.data / "output/edit.png")
         output = {"images": [{"filename": "edit.png", "subfolder": ""}]}
         record = {"status": {"status_str": "success"}, "outputs": {"10": output}}
@@ -49,6 +50,20 @@ class QwenTest(unittest.TestCase):
             self.nodes, {"devices": []}, {"prompt_id": "test"}, {"test": record}
         ]), self.assertRaisesRegex(RuntimeError, "CUDA OOM"):
             qwen.run(self.graph, self.data)
+
+    def test_unchanged_circle(self):
+        path = self.data / "unchanged.png"
+        qwen.fixture(path)
+        with self.assertRaisesRegex(ValueError, "not blue"):
+            qwen.check_output(path)
+
+    def test_wrong_background(self):
+        path = self.data / "background.png"
+        image = Image.new("RGB", (512, 512), "black")
+        ImageDraw.Draw(image).ellipse((128, 128, 383, 383), fill="blue")
+        image.save(path)
+        with self.assertRaisesRegex(ValueError, "background"):
+            qwen.check_output(path)
 
     def test_blank(self):
         path = self.data / "blank.png"
