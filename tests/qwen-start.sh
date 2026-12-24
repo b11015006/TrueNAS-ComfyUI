@@ -29,9 +29,11 @@ for node in json.load(open("/tmp/qwen.json")).values():
     assert not required.keys() - node["inputs"].keys(), node
 print("All Qwen nodes registered")'
     else
-      python -u /opt/qwen.py
+      result=0
+      python -u /opt/qwen.py || result=$?
       echo "Peak cgroup bytes: $(cat /sys/fs/cgroup/memory.peak)"
       cat /sys/fs/cgroup/memory.events
+      exit "$result"
     fi
     exit 0
   fi

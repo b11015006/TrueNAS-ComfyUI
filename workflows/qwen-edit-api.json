@@ -25,33 +25,33 @@
     }
   },
   "5": {
-    "class_type": "TextEncodeQwenImageEdit",
+    "class_type": "TextEncodeQwenImageEditPlus",
     "inputs": {
       "clip": ["2", 0],
       "vae": ["3", 0],
-      "image": ["4", 0],
-      "prompt": "Change the red circle to blue. Keep its size, location and white background unchanged."
+      "prompt": "Change the red circle to blue. Keep its size, location and white background unchanged.",
+      "image1": ["4", 0]
     }
   },
   "6": {
     "class_type": "ConditioningZeroOut",
     "inputs": {
-      "conditioning": ["5", 0]
+      "conditioning": ["11", 0]
     }
   },
   "7": {
     "class_type": "EmptySD3LatentImage",
     "inputs": {
-      "width": 512,
-      "height": 512,
+      "width": 1024,
+      "height": 1024,
       "batch_size": 1
     }
   },
   "8": {
     "class_type": "KSampler",
     "inputs": {
-      "model": ["1", 0],
-      "positive": ["5", 0],
+      "model": ["12", 0],
+      "positive": ["11", 0],
       "negative": ["6", 0],
       "latent_image": ["7", 0],
       "seed": 2511,
@@ -74,6 +74,20 @@
     "inputs": {
       "images": ["9", 0],
       "filename_prefix": "Qwen2511"
+    }
+  },
+  "11": {
+    "class_type": "FluxKontextMultiReferenceLatentMethod",
+    "inputs": {
+      "conditioning": ["5", 0],
+      "reference_latents_method": "index_timestep_zero"
+    }
+  },
+  "12": {
+    "class_type": "ModelSamplingAuraFlow",
+    "inputs": {
+      "model": ["1", 0],
+      "shift": 3.1
     }
   }
 }
