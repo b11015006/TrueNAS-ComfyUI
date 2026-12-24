@@ -109,6 +109,9 @@ download them again: that replaces each link with a second copy.
 
 ## Check real inference
 
+For the isolated [Qwen Image Edit 2511 GPU test](tests/qwen.md), use the
+separate test image. The production image keeps custom nodes disabled.
+
 The included [Klein workflow](workflows/klein-api.json) uses ComfyUI API format.
 From PowerShell in this repository, queue one 768×768, 32-step generation.
 

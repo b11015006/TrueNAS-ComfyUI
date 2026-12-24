@@ -8,5 +8,6 @@ token
 data/
 models/
 output/
+output-qwen.*/
 input/
 user/
