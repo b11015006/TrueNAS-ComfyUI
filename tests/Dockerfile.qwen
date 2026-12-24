@@ -1,0 +1,11 @@
+# syntax=docker/dockerfile:1
+FROM ghcr.io/b11015006/truenas-comfyui@sha256:d5da8e137c3f40f3b02717560e335c1ed949144de6101f93735a20165c423e16
+USER root
+ADD https://github.com/ChrisColeTech/ComfyUI-GGUF-Loader.git#109a281b1a49570cb708f8543efea6383baba40a /opt/loader
+RUN python -m pip install --no-cache-dir --break-system-packages 'gguf==0.19.0' sentencepiece protobuf
+COPY tests/qwen.py tests/qwen-start.sh /opt/
+COPY workflows/qwen-edit-api.json /tmp/qwen.json
+USER 568:568
+WORKDIR /opt/ComfyUI
+HEALTHCHECK NONE
+ENTRYPOINT ["bash", "/opt/qwen-start.sh"]

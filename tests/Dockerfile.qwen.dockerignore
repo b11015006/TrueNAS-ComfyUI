@@ -1,0 +1,4 @@
+**
+!tests/qwen.py
+!tests/qwen-start.sh
+!workflows/qwen-edit-api.json

@@ -1,0 +1,28 @@
+name: Qwen GPU trial
+on:
+  push:
+    branches: [test/qwen-2511]
+    paths: ['tests/*qwen*', 'workflows/qwen-edit-api.json', '.github/workflows/qwen.yml']
+permissions:
+  contents: read
+  packages: write
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      IMAGE: ghcr.io/b11015006/truenas-comfyui:qwen-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build isolated image
+        run: docker build -f tests/Dockerfile.qwen --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" .
+      - name: Check workflow node registration on CPU
+        run: docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --sysctl net.ipv4.ip_unprivileged_port_start=80 "$IMAGE" --cpu
+      - name: Publish only the commit-specific trial tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
