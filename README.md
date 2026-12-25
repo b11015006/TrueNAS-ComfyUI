@@ -161,6 +161,38 @@ The circle check measures blue spans along both center lines and checks
 the background corners. Keep model-specific settings such as the reference
 method, sampling shift and output size in the workflow JSON.
 
+## NAS validation, 2026-12-25
+
+The [shared image build](https://github.com/b11015006/TrueNAS-ComfyUI/actions/runs/51739376264)
+at `31f874b70de213319b1dbf8009155dab72335c50` ran both workflows on the
+11 GiB RTX 2080 Ti in isolated containers. Its GHCR manifest digest was
+`sha256:3635cd2d913c3bcc205fcda6e2c5d2b865e143c54d9c7d70cf3c1fc5c2e22a37`.
+The [expanded CI checks](https://github.com/b11015006/TrueNAS-ComfyUI/actions/runs/51740490708)
+passed with the same Dockerfile. Each time below covers one job from
+submission through detection of the saved output, including model loading.
+GPU figures are sampled across the entire card and can miss brief peaks.
+
+| Workflow | Change from image defaults | Seconds | Peak GPU MiB |
+| --- | --- | ---: | ---: |
+| Klein, 768 × 768, 32 steps | None | 47.1 | 7,239 |
+| Qwen Edit, 1024 × 1024, 4 steps | None | 154.0 | 9,481 |
+| Qwen Edit | Remove `--disable-smart-memory` only | 152.2 | 9,481 |
+| Qwen Edit | Remove `--disable-dynamic-vram` only | 152.3 | 9,481 |
+
+Klein produced the expected fox in snow. All Qwen runs changed red to blue
+and preserved the circle's relative diameter (512 of 1024 pixels on each
+center line). The default output matched the prior trial's pixels with
+the upstream GGUF loader. Qwen reached the 20 GiB cgroup limit including
+file cache. Klein peaked at 12.8 GiB. No run recorded an OOM event.
+
+The single-run differences were under two seconds, so both flags remain
+in place. Automatic layer offload works without forcing `--lowvram`.
+In an earlier comparison using the original 512 × 512 graph, forcing that
+option moved the encoder to CPU and took 306 seconds versus 142 seconds.
+That graph failed the edit in both cases. The current workflow uses Plus
+conditioning and matches the VAE reference resolution. These timings
+do not predict memory use for larger batches or multiple references.
+
 ## Compatibility and updates
 
 - comfy-kitchen's PyPI wheels are built with CUDA 13 and need driver 580+.
