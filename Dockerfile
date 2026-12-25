@@ -28,6 +28,11 @@ RUN python -m pip install --no-cache-dir --break-system-packages \
       'torch==2.11.0+cu128' \
       'click==8.3.1'
 
+# Keep executable nodes in the read-only image tree, outside writable /data.
+ADD https://github.com/city96/ComfyUI-GGUF.git#6ea2651e7df66d7585f6ffee804b20e92fb38b8a /opt/ComfyUI/custom_nodes/ComfyUI-GGUF
+RUN python -m pip install --no-cache-dir --break-system-packages \
+      'gguf==0.19.0' sentencepiece protobuf
+
 RUN groupadd --gid 568 comfy && \
     useradd \
       --system \
@@ -50,13 +55,18 @@ EXPOSE 80
 HEALTHCHECK --interval=20s --timeout=5s --start-period=120s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:80/system_stats', timeout=3).close()"
 
-ENTRYPOINT ["python", "main.py", \
+# ComfyUI validates the user directory before it initializes the database.
+ENTRYPOINT ["sh", "-ec", "mkdir -p /data/user /data/input /data/output && exec python main.py \"$@\"", "comfyui", \
     "--listen", "0.0.0.0", \
     "--port", "80", \
-    "--base-directory", "/data", \
+    "--models-directory", "/data/models", \
+    "--user-directory", "/data/user", \
+    "--input-directory", "/data/input", \
+    "--output-directory", "/data/output", \
     "--temp-directory", "/tmp/comfy", \
     "--offline", \
     "--disable-all-custom-nodes", \
+    "--whitelist-custom-nodes", "ComfyUI-GGUF", \
     "--use-pytorch-cross-attention", \
     "--disable-dynamic-vram", \
     "--disable-smart-memory", \

@@ -24,11 +24,15 @@ touch "$cache/diffusion_models/flux3-image-klein-int8-convrot.safetensors"
 touch "$cache/text_encoders/qwen3vl_4b_int8_convrot.safetensors"
 touch "$cache/vae/flux2-vae.safetensors"
 
+touch "$cache/diffusion_models/qwen-image-edit-2511-uncensored-Q4_K_M.gguf"
+touch "$cache/text_encoders/Qwen2.5-VL-7B-Instruct-q4_0.gguf"
+touch "$cache/text_encoders/Qwen2.5-VL-7B-Instruct-mmproj-f16.gguf"
+touch "$cache/vae/qwen_image_vae.safetensors"
+
 container=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges \
   --sysctl net.ipv4.ip_unprivileged_port_start=80 \
   --tmpfs /data:uid=568,gid=568,mode=0700 \
   --mount "type=bind,src=$cache,dst=/data/models,readonly" "${device[@]}" "$image" "${args[@]}")
-[[ $(docker inspect --format '{{.Path}} {{index .Args 0}}' "$container") == "python main.py" ]]
 for _ in {1..90}; do
   state=$(docker inspect --format '{{.State.Status}}:{{.State.Health.Status}}' "$container")
   [[ "$state" = running:healthy ]] && break
@@ -61,7 +65,7 @@ assert os.statvfs("/data/models").f_flag & os.ST_RDONLY
 assert all(os.access(p, os.W_OK) for p in ("/data", "/data/input", "/data/user"))
 assert b"<html" in get("")
 nodes = json.loads(get("object_info"))
-for node in json.load(sys.stdin).values():
+for node in (n for graph in json.load(sys.stdin) for n in graph.values()):
     name = node["class_type"]
     assert name in nodes, name
     for key, spec in nodes[name]["input"]["required"].items():
@@ -69,7 +73,7 @@ for node in json.load(sys.stdin).values():
         if key in ("unet_name", "clip_name", "vae_name", "type"):
             choices = spec[0] if isinstance(spec[0], list) else spec[1]["options"]
             assert node["inputs"][key] in choices, (name, key, choices)
-print("ComfyUI frontend, data paths, workflow nodes and Klein model discovery passed")
+print("ComfyUI frontend, data paths, workflow nodes and Klein/GGUF model discovery passed")
 if not torch.cuda.is_available():
     graph = {
         "1": {"class_type": "EmptyImage", "inputs": {"width": 64, "height": 64, "batch_size": 1, "color": 0x123456}},
@@ -90,7 +94,7 @@ if not torch.cuda.is_available():
         assert image.size == (64,64)
         image.verify()
     print("CPU queue and PNG write passed")
-' < workflows/klein-api.json
+' < <(printf '['; cat workflows/klein-api.json; printf ','; cat workflows/qwen-edit-api.json; printf ']')
 if [[ ${2:-} == --gpu ]]; then
   docker exec "$container" python -c '
 import torch
