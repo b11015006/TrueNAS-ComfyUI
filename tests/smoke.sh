@@ -32,6 +32,8 @@ touch "$cache/vae/qwen_image_vae.safetensors"
 container=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges \
   --sysctl net.ipv4.ip_unprivileged_port_start=80 \
   --tmpfs /data:uid=568,gid=568,mode=0700 \
+  --mount "type=bind,src=$PWD/tests,dst=/trial/tests,readonly" \
+  --mount "type=bind,src=$PWD/workflows,dst=/trial/workflows,readonly" \
   --mount "type=bind,src=$cache,dst=/data/models,readonly" "${device[@]}" "$image" "${args[@]}")
 for _ in {1..90}; do
   state=$(docker inspect --format '{{.State.Status}}:{{.State.Health.Status}}' "$container")
@@ -45,8 +47,12 @@ if docker logs "$container" 2>&1 | grep -qF "cu130 or higher"; then
   echo "ComfyUI disabled the comfy-kitchen CUDA backend" >&2
   exit 1
 fi
-docker exec -i "$container" python -c '
+docker exec "$container" python /trial/tests/test_inference.py
+docker exec "$container" python -c '
 import json, os, sys, time, urllib.request
+from pathlib import Path
+sys.path.insert(0, "/trial/tests")
+from inference import validate
 from PIL import Image
 import torch
 assert "sm_75" in torch._C._cuda_getArchFlags().split()
@@ -65,15 +71,10 @@ assert os.statvfs("/data/models").f_flag & os.ST_RDONLY
 assert all(os.access(p, os.W_OK) for p in ("/data", "/data/input", "/data/user"))
 assert b"<html" in get("")
 nodes = json.loads(get("object_info"))
-for node in (n for graph in json.load(sys.stdin) for n in graph.values()):
-    name = node["class_type"]
-    assert name in nodes, name
-    for key, spec in nodes[name]["input"]["required"].items():
-        assert key in node["inputs"], (name, key)
-        if key in ("unet_name", "clip_name", "vae_name", "type"):
-            choices = spec[0] if isinstance(spec[0], list) else spec[1]["options"]
-            assert node["inputs"][key] in choices, (name, key, choices)
-print("ComfyUI frontend, data paths, workflow nodes and Klein/GGUF model discovery passed")
+for path in Path("/trial/workflows").glob("*-api.json"):
+    validate(json.loads(path.read_text()), nodes)
+    print("Validated", path.name)
+print("ComfyUI frontend, paths, nodes and model discovery passed")
 if not torch.cuda.is_available():
     graph = {
         "1": {"class_type": "EmptyImage", "inputs": {"width": 64, "height": 64, "batch_size": 1, "color": 0x123456}},
@@ -94,7 +95,7 @@ if not torch.cuda.is_available():
         assert image.size == (64,64)
         image.verify()
     print("CPU queue and PNG write passed")
-' < <(printf '['; cat workflows/klein-api.json; printf ','; cat workflows/qwen-edit-api.json; printf ']')
+'
 if [[ ${2:-} == --gpu ]]; then
   docker exec "$container" python -c '
 import torch

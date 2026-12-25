@@ -29,7 +29,7 @@ def validate(graph, nodes):
         for field, spec in required.items():
             if field not in inputs:
                 errors.append(f"{key}: missing {field}")
-            elif field.endswith("_name") and isinstance(inputs[field], str):
+            elif (field.endswith("_name") or field == "type") and isinstance(inputs[field], str):
                 choices = spec[0] if isinstance(spec[0], list) else (
                     spec[1].get("options") if len(spec) > 1 else None)
                 if choices is not None and inputs[field] not in choices:

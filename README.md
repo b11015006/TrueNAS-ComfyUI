@@ -4,16 +4,17 @@ Build ComfyUI v0.49.0 for a TrueNAS SCALE 25.10 host with an RTX 2080 Ti.
 The image uses PyTorch 2.11.0 with CUDA 12.8. It includes the UI and runtime.
 Models, credentials and generated files stay outside the image.
 
-## Test locally in Ubuntu on WSL
+## Test a GitHub Actions image
 
-Use Docker Engine in the Ubuntu distro. Run from the repository root.
+Use the full commit SHA of a successful main build. From the repository
+root on a Docker host, run:
 
 ```bash
-docker compose config -q
-docker build -t truenas-comfyui:local .
-bash tests/smoke.sh
+image=ghcr.io/b11015006/truenas-comfyui:${COMMIT:?Set COMMIT to the build SHA}
+docker pull "$image"
+bash tests/smoke.sh "$image"
 # Optional, requires the NVIDIA Container Toolkit
-bash tests/smoke.sh truenas-comfyui:local --gpu
+bash tests/smoke.sh "$image" --gpu
 ```
 
 The smoke test starts an isolated container with a temporary read-only model tree.
@@ -26,7 +27,8 @@ Use the real weights on the NAS for an inference test.
 ## Publish a release
 
 The [image workflow](.github/workflows/image.yml) builds and tests on pull requests,
-main pushes, and manual runs. Pushing a `vX.Y.Z` tag also publishes the tested
+main pushes with non-Markdown changes, and manual runs. Tested main builds publish a full SHA tag for NAS
+validation. Pushing a `vX.Y.Z` tag also publishes the tested
 image to `ghcr.io/b11015006/truenas-comfyui` under that tag, the full Git SHA
 and `latest`. Compose deploys `latest`.
 The workflow uses GitHub's built-in token with package write access. No NAS
@@ -60,6 +62,16 @@ local environment variable alone has no effect on TrueNAS.
    - `diffusion_models/flux3-image-klein-int8-convrot.safetensors`
    - `text_encoders/qwen3vl_4b_int8_convrot.safetensors`
    - `vae/flux2-vae.safetensors`
+
+   The [Qwen Edit workflow](workflows/qwen-edit-api.json) uses the following
+   files from [the model repository](https://huggingface.co/ChrisColeTech/qwen-image-edit-uncensored-GGUF).
+   Put the contents of `split/` directly under `models/`. The GGUF loader
+   searches the encoder's directory for its matching vision projector.
+
+   - `diffusion_models/qwen-image-edit-2511-uncensored-Q4_K_M.gguf`
+   - `text_encoders/Qwen2.5-VL-7B-Instruct-q4_0.gguf`
+   - `text_encoders/Qwen2.5-VL-7B-Instruct-mmproj-f16.gguf`
+   - `vae/qwen_image_vae.safetensors`
 
 3. Confirm NVIDIA support is enabled and the 2080 Ti appears under Apps.
    Compose requests one NVIDIA device. Check the host address and port in
@@ -109,22 +121,45 @@ download them again: that replaces each link with a second copy.
 
 ## Check real inference
 
-The included [Klein workflow](workflows/klein-api.json) uses ComfyUI API format.
-From PowerShell in this repository, queue one 768×768, 32-step generation.
+For an isolated NAS run from the repository root on a Docker host with
+the model library mounted, set `COMMIT` as above and run either command:
 
-```powershell
-# On the NAS (the app is published on 127.0.0.1 only); from elsewhere go through the portal.
-$server = 'http://127.0.0.1:10003'
-$flow = Get-Content -Raw workflows/klein-api.json | ConvertFrom-Json
-$body = @{ prompt = $flow } | ConvertTo-Json -Depth 20
-$job = Invoke-RestMethod -Method Post -Uri "$server/prompt" -ContentType 'application/json' -Body $body
-$job.prompt_id
-# After completion
-Invoke-RestMethod -Uri "$server/history/$($job.prompt_id)"
+```bash
+bash tests/run-gpu.sh --workflow workflows/klein-api.json
+bash tests/run-gpu.sh --workflow workflows/qwen-edit-api.json --input /tmp/circle.png
 ```
 
-Look for a successful result and a PNG in `$JUPITER/apps/comfyui/output`.
-Change the seed at node 8 for a new render.
+The wrapper uses `MODELS` (default `/mnt/pool1/Jupiter/huggingface/models`),
+creates a synthetic input in the container, saves results under `output/gpu.*`
+and removes the temporary container. No host ports are exposed.
+
+Run [the inference client](tests/inference.py) with Python 3, requests
+and Pillow in the same container as the test server for local GPU and
+cgroup measurements. From the repository root, the following examples
+also work with a reachable ComfyUI URL supplied via `--server`. In that
+case the memory measurements describe the client machine. The default
+server is `http://127.0.0.1:80`. Keep the service behind the portal.
+
+```bash
+python tests/test_inference.py
+python tests/inference.py --workflow workflows/klein-api.json
+python tests/fixtures/circle.py create output/circle.png
+python tests/inference.py --workflow workflows/qwen-edit-api.json --input output/circle.png
+# Use the path printed by the client
+python tests/fixtures/circle.py check "$RESULT"
+```
+
+The client takes ComfyUI API JSON. Use `--prompt` to replace a prompt,
+with `--prompt-node 4` for Klein because it also has a negative prompt.
+Use `--input-node` to choose between multiple LoadImage nodes. The client
+checks node availability and model choices before queueing. It saves
+images under `output/` and reports elapsed time, sampled GPU memory and
+local cgroup counters when available. The server keeps its own outputs.
+A timeout stops polling and leaves the job running.
+
+The circle check measures blue spans along both center lines and checks
+the background corners. Keep model-specific settings such as the reference
+method, sampling shift and output size in the workflow JSON.
 
 ## Compatibility and updates
 
@@ -145,12 +180,16 @@ Change the seed at node 8 for a new render.
   To upgrade, rebase both forks onto the new upstream releases, point the
   ComfyUI fork's `requirements.txt` at the new comfy-kitchen commit, then
   update the commit in the Dockerfile's `ADD` line. Any new ComfyUI commit recompiles comfy-kitchen.
-- The Dockerfile starts `python main.py` directly with PyTorch attention and
+- The entrypoint creates the data directories and runs `python main.py` with PyTorch attention and
   FP32 VAE decoding. Docker arguments like `--cpu` append to these defaults.
   Recheck these settings when changing ComfyUI, the base image or the driver.
 - The NAS has 32 GB of system RAM. Compose caps container RAM at 20 GiB, with
   no additional swap. Check host headroom before increasing resolution or batch size.
-- Custom nodes are disabled. Add reviewed dependencies at build time if needed.
+- Only the pinned [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF)
+  folder is allowlisted. The image owns the custom node directory.
+  Persistent inputs, outputs, models and user data use explicit paths, so
+  adding a folder under `/data/custom_nodes` cannot replace a trusted node.
+  Review and pin new dependencies in the Dockerfile before allowlisting them.
 - To update, push a new version tag. TrueNAS then marks the app as having an
   image update. Apply it from the Apps page, which pulls `latest` and
   redeploys. A Git push never directly changes the running NAS app.
